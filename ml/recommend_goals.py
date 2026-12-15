@@ -11,9 +11,9 @@ sys.path.insert(
 )
 
 if __package__:
-    from .predict import predict_grade
+    from .predict import predict_grade, grade_map, G2_SUBJECTS
 else:
-    from predict import predict_grade
+    from predict import predict_grade, grade_map, G2_SUBJECTS
 
 
 logging.basicConfig(level=logging.WARNING)
@@ -152,7 +152,7 @@ def calculate_volatility(grade_history):
 # ADAPTIVE GOAL RECOMMENDATION
 # ==========================================
 
-def recommend_target(grade_history):
+def recommend_target(grade_history, level="G3"):
     """
     Generate an adaptive academic goal using
     historical performance.
@@ -242,7 +242,7 @@ def recommend_target(grade_history):
 
     target_value = max(1, target_value)
 
-    target_grade = GRADE_NAMES[target_value]
+    target_grade = grade_map(level)[target_value]
 
     # Explain why this goal was recommended.
     if target_value == latest_grade:
@@ -293,7 +293,8 @@ def recommend_target(grade_history):
 # MAIN RECOMMENDATION ENGINE
 # ==========================================
 
-def recommend_goal(subject, grade_history):
+def recommend_goal(subject, grade_history, level="G3"):
+    names = grade_map(level)
 
     if not isinstance(subject, str) or not subject.strip():
         raise ValueError("Invalid subject name.")
@@ -307,7 +308,7 @@ def recommend_goal(subject, grade_history):
         )
 
     if any(
-        type(grade) is not int or grade not in GRADE_NAMES
+        type(grade) is not int or grade not in names
         for grade in grade_history
     ):
         raise ValueError("Invalid grade history.")
@@ -321,7 +322,7 @@ def recommend_goal(subject, grade_history):
     # 1. Analyse historical performance
     # --------------------------------------
 
-    analysis = recommend_target(grade_history)
+    analysis = recommend_target(grade_history, level)
 
     target_grade = analysis["target_grade"]
 
@@ -332,26 +333,30 @@ def recommend_goal(subject, grade_history):
     predicted_grade = None
     predicted_score = None
 
-    baseline_predicted_grade = GRADE_NAMES[latest_grade]
+    baseline_predicted_grade = names[latest_grade]
     baseline_score = float(latest_grade)
 
     prediction_method = "Not available"
     prediction_confidence = "Not applicable"
 
-    model_subject = subject
+    SUBJECT_ALIASES = {
+        "Principles of Accounts": "Principles of Accounting"
+    }
+
+    model_subject = SUBJECT_ALIASES.get(subject, subject)
     for category in ("Science", "Humanities"):
         if subject.startswith(category + " ("):
             model_subject = category
 
     if (
         len(grade_history) >= 2
-        and model_subject in SUPPORTED_ML_SUBJECTS
+        and model_subject in (G2_SUBJECTS if level == "G2" else SUPPORTED_ML_SUBJECTS)
     ):
 
         try:
             prediction = predict_grade(
                 model_subject,
-                grade_history
+                grade_history, level
             )
 
             predicted_grade = prediction["predicted_grade"]
@@ -381,8 +386,9 @@ def recommend_goal(subject, grade_history):
 
     return {
         "subject": subject,
+        "level": level,
 
-        "latest_grade": GRADE_NAMES[latest_grade],
+        "latest_grade": names[latest_grade],
 
         # Adaptive goal recommendation.
         "target_grade": target_grade,

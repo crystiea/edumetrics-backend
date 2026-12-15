@@ -61,25 +61,37 @@ SUPPORTED_SUBJECTS = [
 # 3. LOAD MODEL
 # ==========================================
 
-@lru_cache(maxsize=1)
-def load_model():
+MODEL_PATH_G2 = os.path.join(os.path.dirname(__file__), "academic_model_g2.pkl")
+G2_GRADE_MAP = {i: str(i) for i in range(1, 7)}
+G2_SUBJECTS = (set(SUPPORTED_SUBJECTS) - {"A-Math", "Biology", "Chemistry", "Physics"}) | {"Math", "English Literature", "History", "Geography"}
 
-    if not os.path.exists(MODEL_PATH):
+def grade_map(level):
+    if level not in ("G2", "G3"):
+        raise ValueError("Unsupported subject level")
+    return G2_GRADE_MAP if level == "G2" else GRADE_MAP
+
+@lru_cache(maxsize=2)
+def load_model(level="G3"):
+    grade_map(level)
+    path = MODEL_PATH_G2 if level == "G2" else MODEL_PATH
+
+    if not os.path.exists(path):
 
         raise FileNotFoundError(
             "EduMetrics model not found. Train the model first."
         )
 
-    return joblib.load(MODEL_PATH)
+    return joblib.load(path)
 
 
 # ==========================================
 # 4. VALIDATE INPUT
 # ==========================================
 
-def validate_input(subject, grade_history):
+def validate_input(subject, grade_history, level="G3"):
+    grades = grade_map(level)
 
-    if subject not in SUPPORTED_SUBJECTS:
+    if subject not in (G2_SUBJECTS if level == "G2" else SUPPORTED_SUBJECTS):
 
         raise ValueError(
             f"Unsupported subject: {subject}"
@@ -102,11 +114,11 @@ def validate_input(subject, grade_history):
         if (
             isinstance(grade, bool)
             or not isinstance(grade, (int, np.integer))
-            or int(grade) not in GRADE_MAP
+            or int(grade) not in grades
         ):
 
             raise ValueError(
-                "Invalid grade history. Grades must be integers from 1 to 9."
+                f"Invalid grade history. Grades must be integers from 1 to {len(grades)}."
             )
 
 
@@ -157,11 +169,12 @@ def prepare_prediction_input(subject, grade_history):
 # 6. PREDICT GRADE
 # ==========================================
 
-def predict_grade(subject, grade_history):
+def predict_grade(subject, grade_history, level="G3"):
+    grades = grade_map(level)
 
-    validate_input(subject, grade_history)
+    validate_input(subject, grade_history, level)
 
-    model = load_model()
+    model = load_model(level)
 
     input_data = prepare_prediction_input(
         subject,
@@ -174,7 +187,7 @@ def predict_grade(subject, grade_history):
     )
 
     # Keep prediction within the recognised grade scale
-    prediction = max(1, min(9, prediction))
+    prediction = max(1, min(len(grades), prediction))
 
     predicted_grade_number = round(prediction)
 
@@ -186,15 +199,16 @@ def predict_grade(subject, grade_history):
     return {
 
         "subject": subject,
+        "level": level,
 
         # Preserve the original key for existing integrations
-        "predicted_grade": GRADE_MAP[predicted_grade_number],
+        "predicted_grade": grades[predicted_grade_number],
 
         "predicted_score": round(prediction, 2),
 
-        "previous_grade": GRADE_MAP[baseline_prediction],
+        "previous_grade": grades[baseline_prediction],
 
-        "baseline_predicted_grade": GRADE_MAP[baseline_prediction],
+        "baseline_predicted_grade": grades[baseline_prediction],
 
         "baseline_score": float(baseline_prediction),
 
